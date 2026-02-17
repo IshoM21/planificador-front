@@ -3,7 +3,7 @@ import { createBrowserRouter, Navigate } from "react-router-dom";
 import { ProtectedRoute } from "../layout/ProtectedRoute";
 
 import { LoginPage } from "../auth/pages/LoginPage";
-import { RegisterPage } from "../auth/pages/RegisterPage";
+// import { RegisterPage } from "../auth/pages/RegisterPage";
 import { HomePage } from "../activities/pages/HomePage";
 import { PublicRoute } from "../layout/PublicRoute";
 
