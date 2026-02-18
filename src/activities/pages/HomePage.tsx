@@ -216,9 +216,11 @@ export function HomePage() {
               size="small"
               type="number"
               value={year}
+              disabled
               onChange={(e) => setYear(Number(e.target.value))}
               sx={{ width: { xs: "100%", sm: 120 } }}
             />
+            
 
             <TextField
               label="Mes"

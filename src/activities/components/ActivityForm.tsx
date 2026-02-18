@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Button, Stack, TextField } from "@mui/material";
 import Grid from "@mui/material/Grid";
 import { useForm, type Resolver } from "react-hook-form";
@@ -9,61 +9,6 @@ import type {
   ActivityResponse,
   ActivityUpdateRequest,
 } from "../../shared/types/activity";
-
-const schema = z
-  .object({
-    actividad: z
-      .string()
-      .trim()
-      .min(3, "La actividad es obligatoria (mínimo 3 caracteres).")
-      .max(120, "Máximo 120 caracteres."),
-
-    fechaInicio: z.string().optional().or(z.literal("")),
-    fechaFin: z.string().optional().or(z.literal("")),
-
-    responsable: z
-      .string()
-      .trim()
-      .min(3, "El responsable es obligatorio.")
-      .max(120, "Máximo 120 caracteres."),
-
-    lugar: z.string().trim().max(120, "Máximo 120 caracteres.").optional().or(z.literal("")),
-
-    costo: z
-      .string()
-      .optional()
-      .or(z.literal(""))
-      .refine((v) => {
-        if (!v || v.trim() === "") return true;
-        return !Number.isNaN(Number(v));
-      }, "Costo debe ser un número válido."),
-
-    // ✅ orderIndex ya no se captura en UI. Lo controlamos en submit (siempre 1).
-    dia: z.string().trim().max(20, "Máximo 20 caracteres.").optional().or(z.literal("")),
-    desarrollo: z.string().trim().optional().or(z.literal("")),
-  })
-  .superRefine((v, ctx) => {
-    const fi = v.fechaInicio?.trim() || "";
-    const ff = v.fechaFin?.trim() || "";
-
-    if (ff && !fi) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["fechaInicio"],
-        message: "Si capturas fecha fin, también captura fecha inicio.",
-      });
-    }
-
-    if (fi && ff && ff < fi) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["fechaFin"],
-        message: "La fecha fin no puede ser menor que la fecha inicio.",
-      });
-    }
-  });
-
-type Form = z.infer<typeof schema>;
 
 function normalizeDate(v?: string | null) {
   return v ?? "";
@@ -83,6 +28,83 @@ function weekdayAbbrevEs(dateStr: string) {
   return map[dow] ?? "";
 }
 
+function buildSchema(year: number) {
+  const yearPrefix = `${year}-`;
+
+  return z
+    .object({
+      actividad: z
+        .string()
+        .trim()
+        .min(3, "La actividad es obligatoria (mínimo 3 caracteres).")
+        .max(120, "Máximo 120 caracteres."),
+
+      fechaInicio: z.string().optional().or(z.literal("")),
+      fechaFin: z.string().optional().or(z.literal("")),
+
+      responsable: z
+        .string()
+        .trim()
+        .min(3, "El responsable es obligatorio.")
+        .max(120, "Máximo 120 caracteres."),
+
+      lugar: z.string().trim().max(120, "Máximo 120 caracteres.").optional().or(z.literal("")),
+
+      costo: z
+        .string()
+        .optional()
+        .or(z.literal(""))
+        .refine((v) => {
+          if (!v || v.trim() === "") return true;
+          return !Number.isNaN(Number(v));
+        }, "Costo debe ser un número válido."),
+
+      // ✅ orderIndex ya no se captura en UI. Lo controlamos en submit (siempre 1).
+      dia: z.string().trim().max(20, "Máximo 20 caracteres.").optional().or(z.literal("")),
+      desarrollo: z.string().trim().optional().or(z.literal("")),
+    })
+    .superRefine((v, ctx) => {
+      const fi = v.fechaInicio?.trim() || "";
+      const ff = v.fechaFin?.trim() || "";
+
+      // reglas de consistencia inicio/fin
+      if (ff && !fi) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["fechaInicio"],
+          message: "Si capturas fecha fin, también captura fecha inicio.",
+        });
+      }
+
+      if (fi && ff && ff < fi) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["fechaFin"],
+          message: "La fecha fin no puede ser menor que la fecha inicio.",
+        });
+      }
+
+      // ✅ BLOQUEO DE AÑO: si capturan fecha, debe ser del mismo año del plan
+      if (fi && !fi.startsWith(yearPrefix)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["fechaInicio"],
+          message: `La fecha inicio debe pertenecer al año ${year}.`,
+        });
+      }
+
+      if (ff && !ff.startsWith(yearPrefix)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["fechaFin"],
+          message: `La fecha fin debe pertenecer al año ${year}.`,
+        });
+      }
+    });
+}
+
+type Form = z.infer<ReturnType<typeof buildSchema>>;
+
 export function ActivityForm({
   mode,
   year,
@@ -98,6 +120,12 @@ export function ActivityForm({
   onCancel?: () => void;
   onSubmit: (payload: ActivityCreateRequest | ActivityUpdateRequest) => Promise<void>;
 }) {
+  const schema = useMemo(() => buildSchema(year), [year]);
+
+  // límites para bloquear año en inputs date
+  const minDate = `${year}-01-01`;
+  const maxDate = `${year}-12-31`;
+
   const {
     register,
     handleSubmit,
@@ -195,7 +223,7 @@ export function ActivityForm({
       desarrollo: v.desarrollo ? v.desarrollo : null,
       lugar: v.lugar ? v.lugar : null,
       costo: v.costo && v.costo.trim() !== "" ? v.costo : "0",
-      orderIndex: 1, // ✅ SIEMPRE 1
+      orderIndex: 1 as const, // ✅ SIEMPRE 1
     };
 
     if (mode === "create") {
@@ -218,6 +246,7 @@ export function ActivityForm({
       const d1 = weekdayAbbrevEs(nextFechaInicio);
       setValue("dia", d1, { shouldValidate: true });
     } else {
+      // ✅ update también manda 1 (como pediste)
       const payload: ActivityUpdateRequest = { ...base, orderIndex: 1 };
       await onSubmit(payload);
     }
@@ -245,6 +274,7 @@ export function ActivityForm({
             label="Fecha Inicio"
             type="date"
             InputLabelProps={{ shrink: true }}
+            inputProps={{ min: minDate, max: maxDate }}
             {...register("fechaInicio")}
             error={!!errors.fechaInicio}
             helperText={errors.fechaInicio?.message}
@@ -257,6 +287,7 @@ export function ActivityForm({
             label="Fecha Fin"
             type="date"
             InputLabelProps={{ shrink: true }}
+            inputProps={{ min: minDate, max: maxDate }}
             {...register("fechaFin")}
             error={!!errors.fechaFin}
             helperText={errors.fechaFin?.message}
